@@ -71,4 +71,4 @@ Two safeguards protect the database when cached data expires:
 e.g. Schedule lookup: 120 ms to 8 ms (EXPLAIN ANALYZE, 100K rows)
 
 ## My Role
-I was the sole backend engineer on a cross-functional team of 7, working with 3 AI engineers, 2 cloud infrastructure engineers, and 1 web frontend engineer.
+I was the primary backend engineer on a cross-functional team of 7, working with 3 AI engineers, 2 cloud infrastructure engineers, and 1 web frontend engineer.
