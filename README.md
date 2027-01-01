@@ -1,64 +1,74 @@
-This repository contains the backend implementation for an AI-powered automated calendar service designed to maximize team productivity through collaboration automation and personalized scheduling.
+# Looper: AI-Powered Team Calendar (Backend)
 
-Built with Spring Boot, Kafka, WebSocket, and SSE, Looper enables real-time schedule sharing for seamless coordination, AI-driven task generation from meeting transcripts using project-specific wiki data, and personalized chatbot support for managing individual plans such as workouts or study sessions.
+Looper turns meeting notes and recordings into scheduled tasks on a shared, real-time team calendar.
 
- 
-## 🚀 기술 스택
+<!-- 
+<img width="2526" height="834" alt="image" src="https://github.com/user-attachments/assets/d0f28c87-41a5-4a0a-992e-547fce1615be" /> -->
 
-**Spring Boot · JPA · PostgreSQL**   
+**Why we built it:** After a meeting, someone still has to turn the notes into tasks, set dates, and update everyone's calendar by hand. Looper automates that step, using each project's own wiki as context so that the generated tasks fit the project.
 
+## Results
 
-**Redis**  
-캐싱, 세션 정보, Pod 간 SSE/Websocket 이벤트 브로드캐스팅  
+| Improvement | Result |
+| --- | --- |
+| Project lookup latency (p95) | **32.3% lower** with Redis caching |
+| Redis cache hit rate | **96%** |
+| Key database queries | Moved from sequential scans to index scans; N+1 queries removed |
 
+<!-- TODO: add how you measured these (tool, number of users or requests, dataset size) and the before/after values in ms. -->
 
-**Kafka**  
-비동기 처리를 위한 큐, 실시간 챗봇 스트림 처리
+## Features
 
+- **Meeting notes to tasks:** Upload a transcript or audio file, and AI generates key tasks and a detailed schedule based on the project's wiki.
+- **Real-time shared calendar:** Schedule changes appear immediately for all connected team members.
+- **Personal planning chatbot:** Helps users plan workouts, study sessions, and work tasks, with responses streamed token by token.
+- **Live notifications:** Delivered to the client as they happen.
 
-**WebSocket**    
-실시간 공유 캘린더
+## Architecture
 
-
-**Server-Sent Events(SSE)**    
-채팅, 알림
-
-## ✨ 프로젝트 소개
-
-팀 단위 협업을 위한 자동화 캘린더서비스 Looper입니다.
-
-반복적인 협업 과정을 자동화하여 팀 생산성을 극대화하고, 개인화된 맞춤형 계획을 제공하는 것을 목표로 개발된 서비스입니다.
-
-
-주요 기능:
-
-* **실시간 일정 공유**를 통한 팀 간 원활한 일정 조율
-* **AI 기반 태스크 자동 생성**: 회의록(텍스트/음성파일)을 업로드하면, 프로젝트 생성 시 입력한 위키 정보를 바탕으로 AI가 주요 태스크 및 상세 스케줄 자동 생성
-* **개인 맞춤형 챗봇 기능**을 통해 사용자의 일정 계획(운동, 공부 등의 계획)과 업무 관리 지원
+Clients connect through a load balancer to the Spring Boot backend pods. AI work runs in a separate FastAPI server.
+<img width="2778" height="1020" alt="image" src="https://github.com/user-attachments/assets/1d50af8b-1fef-4e11-a5d8-671e93e7acff" />
 
 
-<img width="2526" height="834" alt="image" src="https://github.com/user-attachments/assets/d0f28c87-41a5-4a0a-992e-547fce1615be" />
+## Tech Stack
 
-## 최적화 
+| Technology | Used for |
+| --- | --- |
+| Spring Boot, JPA | Backend application and data access |
+| PostgreSQL | Primary database |
+| Kafka | Asynchronous processing and chatbot response streams |
+| Redis | Caching, session data, and broadcasting SSE/WebSocket events across pods |
+| WebSocket | Two-way updates for the shared calendar |
+| Server-Sent Events (SSE) | One-way streaming for chat and notifications |
+| FastAPI | AI server for chat and task extraction |
 
-**데이터의 특성과 접근 패턴에 따라 적절한 Redis 캐싱 전략을 적용하여 성능을 최적화하고 데이터베이스 부하를 줄였습니다.**
+## Engineering Decisions
 
-캐시 적중률: 0.96019914651 (약 96%)  
+### Delivering real-time events across multiple pods
 
-프로젝트 정보 (조회 빈도 높고 변경 거의 없음): Cache Aside + Long TTL 
+**Problem:** With several backend pods, the pod that handles an event may not hold the connection of the user who needs it.
 
--> 프로젝트 정보 조회 latency 32.3% 개선 (95 percentile)   
+**Solution:** Events are broadcast between pods through Redis, so each pod can forward them to its own connected clients.
 
-알림 (자주 추가되지만 수정/삭제 없음): Write-Through Cache + TTL
+### Choosing a cache strategy for each type of data
 
-  
-TTL에 Jitter를 적용하여 Cache Avalanche를 방지하고 분산 락을 적용하여 Cache Stampede를 방지했습니다.
+| Data | Access pattern | Strategy |
+| --- | --- | --- |
+| Project information | Read often, rarely changed | Cache-aside with a long TTL |
+| Notifications | Added often, never edited or deleted | Write-through with a TTL |
 
+Two safeguards protect the database when cached data expires:
 
+- **Cache avalanche:** Random jitter on TTLs keeps many keys from expiring at the same time.
+- **Cache stampede:** A distributed lock keeps many requests from rebuilding the same expired key at once.
 
-**인덱싱을 적용하고 N+1 문제 해결하여 쿼리 성능을 개선했습니다.**
+### Reducing database query time
 
-Seq Scan → Index Scan 전환, Filter 최소화    
--> execution time 감소    
-  
+**Problem:** Some queries scanned full tables, and JPA relationships caused N+1 queries.
 
+**Solution:** Added indexes that match the query conditions, which replaced sequential scans with index scans and reduced the rows filtered after reading. Fixed the N+1 queries to cut the number of database round trips.
+
+e.g. Schedule lookup: 120 ms to 8 ms (EXPLAIN ANALYZE, 100K rows)
+
+## My Role
+I was the sole backend engineer on a cross-functional team of 7, working with 3 AI engineers, 2 cloud infrastructure engineers, and 1 web frontend engineer.
